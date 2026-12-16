@@ -7,10 +7,12 @@ window.DocLibLegacyBridge=Object.freeze({
   return rows.map(row=>row?.file).filter(file=>file?.id&&(String(file.format||'').toLowerCase()==='ifc'||String(file.name||'').toLowerCase().endsWith('.ifc'))).map(file=>({id:String(file.id),name:String(file.name||'IFC-fil'),folderPath:String(file.folderPath||'/'),versionId:file.versionId?String(file.versionId):''})).sort((a,b)=>`${a.folderPath}/${a.name}`.localeCompare(`${b.folderPath}/${b.name}`,'no',{sensitivity:'base'}));
  },
  setSelectedIfcFiles(fileIds){
-  const allowed=new Set(this.listIfcFiles().map(file=>file.id));
+  const files=this.listIfcFiles(),allowed=new Set(files.map(file=>file.id));
   const requested=new Set((Array.isArray(fileIds)?fileIds:[]).map(String).filter(id=>allowed.has(id)));
   selectedIfcFileIds.clear();
   for(const id of requested)selectedIfcFileIds.add(id);
+  for(const id of [...explorerPort.selected])if(allowed.has(String(id)))explorerPort.selected.delete(id);
+  for(const id of requested)explorerPort.selected.add(id);
   explorerPort.updateSelection();treePort.renderTree();explorerPort.renderTable();
   window.dispatchEvent(new CustomEvent('doclib:explorer-selection-change'));
   return this.listSelectedIfcFiles();
@@ -152,7 +154,7 @@ window.DocLibLegacyBridge=Object.freeze({
    get cpMmiEvidence(){return controlPlanPort.cpMmiEvidence;},cpCollectMmi:(...a)=>controlPlanPort.cpCollectMmi(...a)
   })
  });},
- createExplorerContext(){return Object.freeze({get CORE(){return CORE;},get projectId(){return String(project?.id||'');},apiRead:(...a)=>req(...a),selectionChanged:()=>window.dispatchEvent(new CustomEvent('doclib:explorer-selection-change')),get sharedView(){return currentSharedView();},refreshProfileControls:()=>renderProfileControls(),get columnPreferenceKey(){return `doclib-visible-columns-v1:${project?.id||'default'}:${mineUser?.id||'unresolved'}`;},get customColumnProfile(){return activeProfile!=='Standard'||!isUnmodifiedPersonalStandard();},
+ createExplorerContext(){return Object.freeze({get CORE(){return CORE;},get projectId(){return String(project?.id||'');},apiRead:(...a)=>req(...a),selectionChanged:()=>{const ids=explorerPort.selectedRows().map(row=>row?.file).filter(file=>file?.id&&(String(file.format||'').toLowerCase()==='ifc'||String(file.name||'').toLowerCase().endsWith('.ifc'))).map(file=>String(file.id));window.DocLibLegacyBridge.setSelectedIfcFiles(ids);},get sharedView(){return currentSharedView();},refreshProfileControls:()=>renderProfileControls(),get columnPreferenceKey(){return `doclib-visible-columns-v1:${project?.id||'default'}:${mineUser?.id||'unresolved'}`;},get customColumnProfile(){return activeProfile!=='Standard'||!isUnmodifiedPersonalStandard();},
  capabilities:Object.freeze({networkWrites:false,linkStorage:'local',ruleEditor:false}),
  get projectState(){return projectController?.snapshot()||{phase:'idle',stale:true};},
   get VALUE_COLORS(){return VALUE_COLORS;},get activeProfile(){return activeProfile;},get columnConfig(){return columnConfig;},get profiles(){return profiles;},

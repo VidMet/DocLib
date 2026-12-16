@@ -65,6 +65,7 @@ function createPlanView({store}){
   refresh();
  };
  const setPlanConfig=plan=>{
+  const selectedFiles=window.DocLibLegacyBridge.listSelectedIfcFiles();
   sharedBaseMap=Object.prototype.hasOwnProperty.call(BASEMAPS,plan?.baseMap)?plan.baseMap:'flyfoto';
   if(!userBaseMapSelected)baseMap=sharedBaseMap;
   const selector=root?.querySelector('[data-plan-basemap]');
@@ -76,14 +77,14 @@ function createPlanView({store}){
   const configChanged=JSON.stringify(nextObjectConfig)!==JSON.stringify(ifcObjectLayerConfig);
   ifcObjectLayerConfig=nextObjectConfig;
   if(configChanged){
-   objectLayerLoadToken++;objectLayerVisible=ifcObjectLayerConfig.enabled;objectLayerModels=[];projectedObjectLayer=null;
-   const objectStatus=root?.querySelector('[data-ifc-object-status]');if(objectStatus)objectStatus.textContent=ifcObjectLayerConfig.enabled?'Fellesfilter eller fargeregler ble endret. IFC-objektslaget oppdateres automatisk.':'IFC-objektslaget er ikke aktivert i fellesinnstillingene.';
+   objectLayerLoadToken++;objectLayerVisible=ifcObjectLayerConfig.enabled&&selectedFiles.length>0;objectLayerModels=[];projectedObjectLayer=null;
+   const objectStatus=root?.querySelector('[data-ifc-object-status]');if(objectStatus)objectStatus.textContent=selectedFiles.length?(ifcObjectLayerConfig.enabled?'Fellesfilter eller fargeregler ble endret. IFC-objektslaget oppdateres automatisk.':'Avhukede IFC-modeller er valgt, men IFC-objektslaget er ikke aktivert i fellesinnstillingene.'):'Velg IFC-modeller i Utforsker for å vise dem her.';
   }
   const toggle=root?.querySelector('[data-ifc-object-visible]'),readButton=root?.querySelector('[data-ifc-object-read]');
-  if(toggle){toggle.disabled=!ifcObjectLayerConfig.enabled;toggle.checked=objectLayerVisible;}
-  if(readButton)readButton.disabled=!ifcObjectLayerConfig.enabled||(ifcObjectLayerConfig.onlyMatched&&!ifcObjectLayerConfig.colorRules.some(rule=>rule.property))||objectLayerLoading||!window.DocLibLegacyBridge.listSelectedIfcFiles().length;
+  if(toggle){toggle.disabled=!ifcObjectLayerConfig.enabled||!selectedFiles.length;toggle.checked=objectLayerVisible;}
+  if(readButton)readButton.disabled=!ifcObjectLayerConfig.enabled||(ifcObjectLayerConfig.onlyMatched&&!ifcObjectLayerConfig.colorRules.some(rule=>rule.property))||objectLayerLoading||!selectedFiles.length;
   renderLegend();
-  if(configChanged&&ifcObjectLayerConfig.enabled)scheduleIfcObjectLayerAutoLoad();
+  if(configChanged&&ifcObjectLayerConfig.enabled&&selectedFiles.length)scheduleIfcObjectLayerAutoLoad();
   refresh();
  };
  const note=(text,bad=false)=>{const el=root?.querySelector('[data-plan-status]');if(el){el.textContent=text;el.dataset.error=String(bad);}};
@@ -522,13 +523,15 @@ function createPlanView({store}){
   const files=window.DocLibLegacyBridge.listSelectedIfcFiles();
   const summary=root.querySelector('[data-ifc-selection-summary]');
   const list=root.querySelector('[data-ifc-selection-list]');
-  if(summary)summary.textContent=files.length?`${files.length} IFC-modell${files.length===1?'':'er'} valgt fra treet.`:'Velg IFC-modeller i treet til venstre.';
+  if(summary)summary.textContent=files.length?`${files.length} IFC-modell${files.length===1?'':'er'} valgt i Utforsker.`:'Velg IFC-modeller i Utforsker.';
   if(list){list.replaceChildren();for(const file of files){const item=document.createElement('li');item.textContent=`${file.folderPath} / ${file.name}`;list.append(item);}}
   const metadataTestButton=root.querySelector('[data-ifc-read]');if(metadataTestButton)metadataTestButton.disabled=!files.length;
   const surfaceButton=root.querySelector('[data-ifc-surface]');
   if(surfaceButton)surfaceButton.disabled=!files.length||surfaceLoading;
   const objectReadButton=root.querySelector('[data-ifc-object-read]');if(objectReadButton)objectReadButton.disabled=!files.length||objectLayerLoading||!ifcObjectLayerConfig.enabled||(ifcObjectLayerConfig.onlyMatched&&!ifcObjectLayerConfig.colorRules.some(rule=>rule.property));
   if(!sameIfcSelection(files,objectLayerFileIds)){
+   objectLayerVisible=ifcObjectLayerConfig.enabled&&files.length>0;
+   const visibleToggle=root.querySelector('[data-ifc-object-visible]');if(visibleToggle){visibleToggle.disabled=!ifcObjectLayerConfig.enabled||!files.length;visibleToggle.checked=objectLayerVisible;}
    objectLayerLoadToken++;
    const previous=new Map(objectLayerModels.map(model=>[model.selectionKey||JSON.stringify([String(model.fileId),String(model.versionId||'')]),model]));
    const perModelLimit=files.length?Math.ceil(MAX_IFC_OBJECT_TRIANGLES/files.length):0;let remaining=MAX_IFC_OBJECT_TRIANGLES;
@@ -539,10 +542,10 @@ function createPlanView({store}){
     objectLayerModels.push({...old,selectionKey:key,versionId:String(file.versionId||''),triangles:source.triangles.slice(0,count),colors:source.colors.slice(0,count),triangleObjectIds:source.triangleObjectIds.slice(0,count),geometrySource:source});remaining-=count;
    }
    objectLayerFileIds=files.map(selectionKey);projectedObjectLayer=null;if(objectLayerModels.length)projectIfcObjectLayer();
-   const objectStatus=root.querySelector('[data-ifc-object-status]');if(objectStatus)objectStatus.textContent=files.length?`${objectLayerModels.length?`Beholder ${objectLayerModels.length} innlastet modell(er) synlig mens nye modeller hentes. `:''}IFC-utvalget ble endret; manglende modeller lastes automatisk.`:'Velg IFC-modeller; objektslaget lastes automatisk når modeller er valgt.';
+   const objectStatus=root.querySelector('[data-ifc-object-status]');if(objectStatus)objectStatus.textContent=files.length?(ifcObjectLayerConfig.enabled?`${objectLayerModels.length?`Beholder ${objectLayerModels.length} innlastet modell(er) synlig mens nye modeller hentes. `:''}IFC-utvalget ble endret; manglende modeller lastes automatisk.`:'Avhukede IFC-modeller er valgt, men IFC-objektslaget er ikke aktivert i fellesinnstillingene.'):'Velg IFC-modeller; objektslaget lastes automatisk når modeller er valgt.';
    const properties=root.querySelector('[data-ifc-object-properties]');if(properties)properties.replaceChildren(Object.assign(document.createElement('h3'),{textContent:'Objektegenskaper'}),Object.assign(document.createElement('p'),{textContent:'Klikk på en synlig IFC-flate i kartet for å vise egenskapene.'}));
    renderLegend();
-   if(files.length)scheduleIfcObjectLayerAutoLoad();else{clearTimeout(objectLayerAutoTimer);objectLayerAutoTimer=0;objectLayerAutoPending=false;}
+   if(files.length&&ifcObjectLayerConfig.enabled)scheduleIfcObjectLayerAutoLoad();else{clearTimeout(objectLayerAutoTimer);objectLayerAutoTimer=0;objectLayerAutoPending=false;}
    refresh();
   }
   if(sameIfcSelection(files,surfaceFileIds))return;
@@ -579,7 +582,7 @@ function createPlanView({store}){
   const files=window.DocLibLegacyBridge.listSelectedIfcFiles(),result=root?.querySelector('[data-ifc-object-status]');
   if(!ifcObjectLayerConfig.enabled){if(result)result.textContent='IFC-objektslaget er ikke aktivert i «Innstillinger (felles)».';return;}
   if((ifcObjectLayerConfig.onlyMatched&&!ifcObjectLayerConfig.colorRules.some(rule=>rule.property))){if(result)result.textContent='«Bare treff» krever minst én IFC-egenskap med fargeregler i «Innstillinger (felles)».';return;}
-  if(!files.length){if(result)result.textContent='Velg én eller flere IFC-modeller fra treet først.';return;}
+  if(!files.length){if(result)result.textContent='Velg én eller flere IFC-modeller i Utforsker først.';return;}
   if(objectLayerLoading)return;
   const token=++objectLayerLoadToken,keys=files.map(selectionKey),configKey=JSON.stringify(ifcObjectLayerConfig),projectId=String(window.DocLibLegacyBridge.getProject()?.id||''),models=forceRefresh?[]:objectLayerModels.filter(model=>keys.includes(model.selectionKey)),reports=[];
   let remaining=Math.max(0,MAX_IFC_OBJECT_TRIANGLES-models.reduce((sum,model)=>sum+model.triangles.length,0));const perModelLimit=Math.max(1,Math.ceil(MAX_IFC_OBJECT_TRIANGLES/files.length));objectLayerLoading=true;button.disabled=true;
@@ -636,8 +639,8 @@ function createPlanView({store}){
    objectLayerModels=models;objectLayerFileIds=keys;const projection=projectIfcObjectLayer();
    if(!projectedObjectLayer)throw Error('IFC-objektgeometrien kunne ikke konverteres til valgt CRS.');
    objectLayerVisible=true;const toggle=root.querySelector('[data-ifc-object-visible]');if(toggle)toggle.checked=true;renderLegend();
-   const drawWait=waitForWearDraw();refresh();const drawMs=await drawWait;
-   if(result)result.textContent=`Viser ${projectedObjectLayer.triangleCount.toLocaleString('nb-NO')} trekanter fra ${models.reduce((sum,model)=>sum+model.candidateCount,0)} objekt(er) i ${models.length} av ${files.length} IFC-modell(er). ${projection.cacheHits} projiseringscachetreff, ${projection.cacheMisses} nye projiseringer; tegning ${formatSeconds(drawMs)}. #ALL = default farger umatchede objekter, mens de valgte verdireglene overstyrer reservefargen.\n${reports.join('\n')}`;
+   const drawWait=waitForWearDraw();zoomToSelection();const drawMs=await drawWait;
+   if(result)result.textContent=`Viser ${projectedObjectLayer.triangleCount.toLocaleString('nb-NO')} trekanter fra ${models.reduce((sum,model)=>sum+model.candidateCount,0)} objekt(er) i ${models.length} av ${files.length} IFC-modell(er). ${projection.cacheHits} projiseringscachetreff, ${projection.cacheMisses} nye projiseringer; tegning ${formatSeconds(drawMs)}. #ALL = standardfarge for umatchede objekter, mens eventuelle fargeregler overstyrer reservefargen.\n${reports.join('\n')}`;
   }catch(error){if(result&&token===objectLayerLoadToken)result.textContent=`IFC-objektslaget ble ikke vist: ${error?.message||String(error)}${reports.length?`\n${reports.join('\n')}`:''}`;}
   finally{objectLayerLoading=false;if(button.isConnected)button.disabled=!window.DocLibLegacyBridge.listSelectedIfcFiles().length||!ifcObjectLayerConfig.enabled||(ifcObjectLayerConfig.onlyMatched&&!ifcObjectLayerConfig.colorRules.some(rule=>rule.property));if(objectLayerAutoPending)scheduleIfcObjectLayerAutoLoad(0);}
  }
@@ -777,10 +780,10 @@ function createPlanView({store}){
   objectCanvas.className='plan-object-layer';objectCanvas.dataset.planObjectLayer='';objectCanvas.setAttribute('aria-label','Fargelagt IFC-objektslag');objectCanvas.hidden=true;objectCanvas.style.cssText='position:absolute;z-index:3;inset:0;pointer-events:none';mapCanvas.after(objectCanvas);
   const zoomRectangle=document.createElement('div');zoomRectangle.className='plan-zoom-rectangle';zoomRectangle.dataset.zoomRectangle='';zoomRectangle.hidden=true;root.querySelector('[data-plan-map]').append(zoomRectangle);
   const objectControls=document.createElement('fieldset');objectControls.className='plan-ifc-object-controls';objectControls.style.cssText='margin:14px 0;padding:10px;border:1px solid #dce2ea;border-radius:6px';
-  objectControls.innerHTML='<legend>IFC-objektslag</legend><label style="display:flex;gap:7px;align-items:center"><input type="checkbox" data-ifc-object-visible disabled> Vis objektslag</label><button type="button" data-ifc-object-read disabled style="margin-top:8px">Oppdater objektslag</button><details><summary>Status og leserapport</summary><small data-ifc-object-status role="status" aria-live="polite" style="display:block;margin-top:7px;color:#526173">Laget oppdateres automatisk fra fellesinnstillingene når IFC-modeller velges. Knappen kan brukes til manuell oppdatering.</small></details>';
+  objectControls.innerHTML='<legend>IFC-objektslag</legend><label style="display:flex;gap:7px;align-items:center"><input type="checkbox" data-ifc-object-visible disabled> Vis objektslag</label><button type="button" data-ifc-object-read disabled style="margin-top:8px">Oppdater objektslag</button><details><summary>Status og leserapport</summary><small data-ifc-object-status role="status" aria-live="polite" style="display:block;margin-top:7px;color:#526173">Avhukede IFC-rader vises automatisk når IFC-objektslaget er aktivert i fellesinnstillingene. Felles fargeregler brukes hvis de er konfigurert.</small></details>';
   objectSection.append(objectControls);
   const objectProperties=document.createElement('section');objectProperties.className='plan-object-properties';objectProperties.dataset.ifcObjectProperties='';objectProperties.setAttribute('aria-live','polite');objectProperties.innerHTML='<p>Klikk på en synlig IFC-flate i kartet for å vise tilgjengelige IFC-egenskaper.</p>';objectSection.append(objectProperties);
-  root.querySelector('[data-ifc-object-visible]').addEventListener('change',event=>{objectLayerVisible=event.target.checked;if(objectLayerVisible&&!projectedObjectLayer)root.querySelector('[data-ifc-object-status]').textContent='IFC-objektslaget lastes automatisk når det er aktivert og modeller er valgt.';renderLegend();refresh();});
+  root.querySelector('[data-ifc-object-visible]').addEventListener('change',event=>{objectLayerVisible=event.target.checked;if(objectLayerVisible&&!projectedObjectLayer)root.querySelector('[data-ifc-object-status]').textContent='Valgte IFC-modeller lastes automatisk når IFC-objektslaget er aktivert i fellesinnstillingene.';renderLegend();refresh();});
   root.querySelector('[data-ifc-object-read]').addEventListener('click',event=>runIfcObjectLayerPreview(event.currentTarget,true));
   root.querySelector('[data-plan-basemap]').addEventListener('change',event=>{baseMap=event.target.value;userBaseMapSelected=true;const summary=root.querySelector('[data-plan-basemap-label]');if(summary)summary.textContent=`Prosjektstandard: ${BASEMAPS[sharedBaseMap].label} · Ditt valg: ${BASEMAPS[baseMap].label}`;renderLegend();refresh();});
   const crsSelect=root.querySelector('[data-plan-crs]');
