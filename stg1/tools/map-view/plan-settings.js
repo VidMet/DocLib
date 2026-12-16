@@ -1,6 +1,6 @@
 import {WMS_CATALOG} from './wms-catalog.js?v=2.05-preview.4-planview.5';
 import {DEFAULT_IFC_OBJECT_LAYER,normalizeIfcObjectLayer} from './ifc-object-layer-config.js?v=2.05-preview.7.11';
-import {readIfcPropertyCatalog} from './ifc-surface.js?v=2.05-preview.7.13';
+import {readIfcPropertyCatalog} from './ifc-surface.js?v=2.05-preview.7.14';
 const MAX_LAYERS=20;
 const CATALOG_IDS=new Set(WMS_CATALOG.map(item=>item.id));
 const BASEMAPS=Object.freeze([
@@ -42,7 +42,7 @@ export function mountPlanSettings(host,config,doc=document){
  root.innerHTML='<p>Velg prosjektets standardbakgrunn og hvilke tematiske WMS-lag som skal være tilgjengelige for brukerne. Brukerne kan slå tilgjengelige lag av og på i Planvisning.</p><label class="plan-basemap-field">Felles bakgrunnskart <select data-plan-basemap></select></label><fieldset class="plan-wms-catalog"><legend>Forhåndsdefinerte WMS-lag</legend><p>Hak av lagene som skal tilbys i dette prosjektet. Nye lag er av som standard.</p><div data-wms-catalog></div><small data-wms-catalog-status aria-live="polite"></small></fieldset><h3>Egne WMS-lag</h3><div data-wms-rows></div><div class="setup-column-actions"><button type="button" data-wms-add>Legg til eget WMS-lag</button></div><small>Bakgrunnskart: Flyfoto (Esri), Vektorkart (OpenStreetMap), Grunnkart (Geonorge) eller Ingen bakgrunn. WMS-overlegg må være offentlige og tilgjengelige for nettleserbilder; ingen legitimasjon lagres.</small>';
  const objectLayerHost=doc.createElement('fieldset');
  objectLayerHost.className='plan-ifc-object-settings';
- objectLayerHost.innerHTML='<legend>IFC-objektslag (test)</legend><p>Vis et avgrenset utvalg IFC-objekter i 2D-plan. Geometrien begrenses til oppovervendte flater og en samlet testgrense på 30&nbsp;000 trekanter.</p>';
+ objectLayerHost.innerHTML='<legend>IFC-objektslag</legend><p>Vis avhukede IFC-objekter med oppovervendte flater i 2D-plan. Inntil 90&nbsp;000 trekanter vises; trekantkvoten fordeles mellom objektene for å gi bredere dekning.</p>';
  root.append(objectLayerHost);
  const baseSelect=root.querySelector('[data-plan-basemap]');
  for(const option of BASEMAPS){

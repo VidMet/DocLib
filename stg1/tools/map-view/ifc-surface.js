@@ -205,7 +205,7 @@ export async function readWearSurface(buffer,onProgress=()=>{},triangleLimit=MAX
  }
 }
 
-export const MAX_IFC_OBJECT_TRIANGLES=30000;
+export const MAX_IFC_OBJECT_TRIANGLES=90000;
 const unwrapIfc=value=>value&&typeof value==='object'&&'value'in value?value.value:value;
 function referenceIds(value){
  const values=Array.isArray(value)?value:[value];
@@ -344,10 +344,13 @@ export async function readIfcObjectLayer(buffer,rawConfig,onProgress=()=>{},tria
   const publishPartial=async()=>{if(typeof onPartial!=='function'||triangles.length<nextPartialCount)return;await onPartial(makePartial());nextPartialCount=triangles.length+4000;};
   for(let itemIndex=0;itemIndex<candidates.length;itemIndex++){
    const candidate=candidates[itemIndex],meshStarted=performance.now(),objectIndex=objects.length;
+   const objectTriangleLimit=Math.max(1,Math.ceil((triangleLimit-triangles.length)/(candidates.length-itemIndex)));
+   let objectTriangleCount=0;
    objects.push({expressId:candidate.expressId,name:candidate.name,globalId:candidate.globalId||'',ifcType:candidate.ifcType||'',properties:candidate.properties});
    const flat=api.GetFlatMesh(modelId,candidate.expressId),placedGeometries=vectorItems(flat?.geometries);
    timings.meshExtract+=performance.now()-meshStarted;
-   for(const placed of placedGeometries){
+   for(let placedIndex=0;placedIndex<placedGeometries.length;placedIndex++){
+    const placed=placedGeometries[placedIndex];
     const nativeColor=ifcColorToCss(placed?.color);
     const displayColor=colorWithTransparency(candidate.match.color,candidate.match.transparency);
     if(candidate.match.matched)overriddenGeometries++;else if(nativeColor)nativeColorGeometries++;else fallbackColorGeometries++;
@@ -377,9 +380,11 @@ export async function readIfcObjectLayer(buffer,rawConfig,onProgress=()=>{},tria
       const abx=bx-ax,aby=by-ay,abz=bz-az,acx=cx-ax,acy=cy-ay,acz=cz-az;
       const normalZ=abx*acy-aby*acx,normalX=aby*acz-abz*acy,normalY=abz*acx-abx*acz,normalLength=Math.hypot(normalZ,normalX,normalY);
       if(normalLength>1e-10&&normalZ/normalLength>0.72){
-       triangles.push([[ax,ay,az],[bx,by,bz],[cx,cy,cz]]);colors.push(displayColor);triangleObjectIds.push(objectIndex);
+       if(objectTriangleCount>=objectTriangleLimit){truncated=true;break;}
+       triangles.push([[ax,ay,az],[bx,by,bz],[cx,cy,cz]]);colors.push(displayColor);triangleObjectIds.push(objectIndex);objectTriangleCount++;
        if(candidate.match.matched){const legendKey=JSON.stringify([candidate.match.property,candidate.match.value,displayColor]);let entry=valueLegend.get(legendKey);if(!entry){entry={property:candidate.match.property,value:candidate.match.value,color:displayColor,objectIds:new Set()};valueLegend.set(legendKey,entry);}entry.objectIds.add(candidate.expressId);}else defaultLegendObjects.add(candidate.expressId);
-       if(triangles.length>=triangleLimit){truncated=offset+3<indices.length||itemIndex+1<candidates.length;break;}
+       if(triangles.length>=triangleLimit){truncated=offset+3<indices.length||placedIndex+1<placedGeometries.length||itemIndex+1<candidates.length;break;}
+       if(objectTriangleCount>=objectTriangleLimit){truncated=truncated||offset+3<indices.length||placedIndex+1<placedGeometries.length||itemIndex+1<candidates.length;break;}
       }
       const processedTriangles=offset/3+1;
       if(processedTriangles%TRIANGLE_YIELD_CHECK_COUNT===0&&performance.now()-objectStarted>=YIELD_MAX_WORK_MS){
@@ -391,7 +396,7 @@ export async function readIfcObjectLayer(buffer,rawConfig,onProgress=()=>{},tria
      }
      timings.triangleFilter+=performance.now()-filterStarted;
     }finally{geometry.delete?.();}
-    if(triangles.length>=triangleLimit)break;
+    if(triangles.length>=triangleLimit||objectTriangleCount>=objectTriangleLimit)break;
    }
    labels.push(candidate.name);
    await publishPartial();
@@ -403,7 +408,7 @@ export async function readIfcObjectLayer(buffer,rawConfig,onProgress=()=>{},tria
    if(triangles.length>=triangleLimit)break;
   }
   if(!triangles.length)throw Error(`Fant ${candidates.length} objekt(er) med valgte egenskaper, men ingen oppovervendte flater kunne leses.`);
-  return{triangles,colors,triangleObjectIds,objects,labels,candidateCount:candidates.length,truncated,timings,colorDiagnostics:{mappedObjects,defaultObjects,overriddenGeometries,nativeColorGeometries,fallbackColorGeometries,nativeColorValues:[...nativeColors.values()],matchedValues:[...matchedValues.values()],unmatchedValues:[...unmatchedValues.values()],valueLegend:[...valueLegend.values()].map(item=>({property:item.property,value:item.value,color:item.color,objectCount:item.objectIds.size})),defaultLegend:defaultLegendObjects.size?{label:'Øvrige objekter',color:config.defaultColor,objectCount:defaultLegendObjects.size}:null}};
+  return{triangles,colors,triangleObjectIds,objects,labels,candidateCount:candidates.length,visibleObjectCount:new Set(triangleObjectIds).size,truncated,timings,colorDiagnostics:{mappedObjects,defaultObjects,overriddenGeometries,nativeColorGeometries,fallbackColorGeometries,nativeColorValues:[...nativeColors.values()],matchedValues:[...matchedValues.values()],unmatchedValues:[...unmatchedValues.values()],valueLegend:[...valueLegend.values()].map(item=>({property:item.property,value:item.value,color:item.color,objectCount:item.objectIds.size})),defaultLegend:defaultLegendObjects.size?{label:'Øvrige objekter',color:config.defaultColor,objectCount:defaultLegendObjects.size}:null}};
  }finally{if(modelId!==null)api.CloseModel(modelId);}
 }
 

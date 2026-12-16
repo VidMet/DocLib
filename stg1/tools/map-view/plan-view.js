@@ -1,6 +1,6 @@
-import {readWearSurface,drawWearSurface,readIfcObjectLayer,drawIfcObjectLayer,MAX_WEAR_TRIANGLES,MAX_IFC_OBJECT_TRIANGLES} from './ifc-surface.js?v=2.05-preview.7.13';
+import {readWearSurface,drawWearSurface,readIfcObjectLayer,drawIfcObjectLayer,MAX_WEAR_TRIANGLES,MAX_IFC_OBJECT_TRIANGLES} from './ifc-surface.js?v=2.05-preview.7.14';
 import {normalizeIfcObjectLayer} from './ifc-object-layer-config.js?v=2.05-preview.7.11';
-import {readWearSurfaceCache,writeWearSurfaceCache,wearSurfaceCacheKey,readIfcObjectLayerCache,writeIfcObjectLayerCache,ifcObjectLayerCacheKey} from './ifc-surface-cache.js?v=2.05-preview.7.11';
+import {readWearSurfaceCache,writeWearSurfaceCache,wearSurfaceCacheKey,readIfcObjectLayerCache,writeIfcObjectLayerCache,ifcObjectLayerCacheKey} from './ifc-surface-cache.js?v=2.05-preview.7.14';
 const MAX_WIDTH=1600;
 const MAX_HEIGHT=1200;
 const WORLD=20037508.342789244;
@@ -51,7 +51,7 @@ function createPlanView({store}){
  let wearSurfaces=[],projectedWearSurface=null,wearSurfaceExtent=null,surfaceFileIds=[],surfaceLoadToken=0,surfaceLoading=false,surfaceRefreshPending=false,wearSurfaceActive=false,lastWearDrawMs=0;
  let ifcObjectLayerConfig=normalizeIfcObjectLayer(null),objectLayerVisible=false,objectLayerModels=[],projectedObjectLayer=null,objectLayerFileIds=[],objectLayerLoadToken=0,objectLayerLoading=false,objectLayerAutoTimer=0,objectLayerAutoPending=false;
  const memoryWearCache=new Map(),memoryObjectLayerCache=new Map();
- let projectedWearCache=new WeakMap(),projectedObjectCache=new WeakMap();
+ let projectedWearCache=new WeakMap(),projectedObjectCache=new WeakMap(),objectCanvasRenderState=null;
  const wearDrawWaiters=[];
  const waitForWearDraw=()=>new Promise(resolve=>wearDrawWaiters.push(resolve));
  const finishWearDraw=()=>{for(const resolve of wearDrawWaiters.splice(0))resolve(lastWearDrawMs);};
@@ -372,7 +372,14 @@ function createPlanView({store}){
   const wearDrawStarted=performance.now();
   if(surfaceCanvas)drawWearSurface(surfaceCanvas,projectedWearSurface,{center,span,width:cssWidth,height:cssHeight,projectPoint:(x,y)=>({x,y})});
   const objectCanvas=root.querySelector('[data-plan-object-layer]');
-  if(objectCanvas){objectCanvas.hidden=!objectLayerVisible;if(objectLayerVisible)drawIfcObjectLayer(objectCanvas,projectedObjectLayer,{center,span,width:cssWidth,height:cssHeight});else objectCanvas.getContext('2d')?.clearRect(0,0,objectCanvas.width,objectCanvas.height);}
+  if(objectCanvas){
+   objectCanvas.hidden=!objectLayerVisible;
+   if(objectLayerVisible){
+    const state=objectCanvasRenderState,ratio=window.devicePixelRatio||1;
+    const needsDraw=!state||state.canvas!==objectCanvas||state.model!==projectedObjectLayer||state.centerX!==center.x||state.centerY!==center.y||state.span!==span||state.width!==cssWidth||state.height!==cssHeight||state.ratio!==ratio;
+    if(needsDraw){drawIfcObjectLayer(objectCanvas,projectedObjectLayer,{center,span,width:cssWidth,height:cssHeight});objectCanvasRenderState={canvas:objectCanvas,model:projectedObjectLayer,centerX:center.x,centerY:center.y,span,width:cssWidth,height:cssHeight,ratio};}
+   }
+  }
   lastWearDrawMs=performance.now()-wearDrawStarted;
   finishWearDraw();
   const current=[...visible].map(id=>layers.find(layer=>layer.id===id)).filter(Boolean);
@@ -630,7 +637,8 @@ function createPlanView({store}){
      const mappedText=diagnostics?` · regel-overstyrte geometrier ${diagnostics.overriddenGeometries??diagnostics.mappedObjects}, #ALL-reservefargede geometrier ${diagnostics.fallbackColorGeometries??diagnostics.defaultObjects}`:'';
      const matchText=diagnostics?.matchedValues?.length?` · treff: ${diagnostics.matchedValues.slice(0,3).map(item=>`«${item.value}» → ${item.color} (${item.count})`).join(', ')}`:'';
      const unmatchedText=diagnostics?.unmatchedValues?.length?` · uten treff: ${diagnostics.unmatchedValues.slice(0,3).map(item=>`«${item.value}» (${item.count})`).join(', ')}`:'';
-     reports.push(`${file.name}: ${count.toLocaleString('nb-NO')} trekanter fra ${model.candidateCount} objekt(er)${mappedText}${matchText}${unmatchedText} · ${source}${truncated?' · avkortet av trekantgrensen':''} · ${formatSeconds(performance.now()-started)}`);
+     const visibleObjectCount=new Set(model.triangleObjectIds||[]).size;
+     reports.push(`${file.name}: ${count.toLocaleString('nb-NO')} trekanter fra ${visibleObjectCount} av ${model.candidateCount} IFC-objekt(er)${mappedText}${matchText}${unmatchedText} · ${source}${truncated?' · avkortet for å bevare bred objektdekning':''} · ${formatSeconds(performance.now()-started)}`);
     }catch(error){reports.push(`${file.name}: ${error?.message||String(error)}`);}
    }
    if(!selectionIsCurrent())return;
@@ -639,7 +647,7 @@ function createPlanView({store}){
    if(!projectedObjectLayer)throw Error('IFC-objektgeometrien kunne ikke konverteres til valgt CRS.');
    objectLayerVisible=true;const toggle=root.querySelector('[data-ifc-object-visible]');if(toggle)toggle.checked=true;renderLegend();
    const drawWait=waitForWearDraw();zoomToSelection();const drawMs=await drawWait;
-   if(result)result.textContent=`Viser ${projectedObjectLayer.triangleCount.toLocaleString('nb-NO')} trekanter fra ${models.reduce((sum,model)=>sum+model.candidateCount,0)} objekt(er) i ${models.length} av ${files.length} IFC-modell(er). ${projection.cacheHits} projiseringscachetreff, ${projection.cacheMisses} nye projiseringer; tegning ${formatSeconds(drawMs)}. #ALL = standardfarge for umatchede objekter, mens eventuelle fargeregler overstyrer reservefargen.\n${reports.join('\n')}`;
+   if(result)result.textContent=`Viser ${projectedObjectLayer.triangleCount.toLocaleString('nb-NO')} trekanter fra ${models.reduce((sum,model)=>sum+new Set(model.triangleObjectIds||[]).size,0)} synlige IFC-objekt(er) i ${models.length} av ${files.length} IFC-modell(er). ${projection.cacheHits} projiseringscachetreff, ${projection.cacheMisses} nye projiseringer; tegning ${formatSeconds(drawMs)}. #ALL = standardfarge for umatchede objekter, mens eventuelle fargeregler overstyrer reservefargen.\n${reports.join('\n')}`;
   }catch(error){if(result&&token===objectLayerLoadToken)result.textContent=`IFC-objektslaget ble ikke vist: ${error?.message||String(error)}${reports.length?`\n${reports.join('\n')}`:''}`;}
   finally{objectLayerLoading=false;if(button.isConnected)button.disabled=!window.DocLibLegacyBridge.listSelectedIfcFiles().length||!ifcObjectLayerConfig.enabled;if(objectLayerAutoPending)scheduleIfcObjectLayerAutoLoad(0);}
  }
