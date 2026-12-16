@@ -1,4 +1,4 @@
-import {readWearSurface,drawWearSurface,readIfcObjectLayer,drawIfcObjectLayer,MAX_WEAR_TRIANGLES,MAX_IFC_OBJECT_TRIANGLES} from './ifc-surface.js?v=2.05-preview.7.11';
+import {readWearSurface,drawWearSurface,readIfcObjectLayer,drawIfcObjectLayer,MAX_WEAR_TRIANGLES,MAX_IFC_OBJECT_TRIANGLES} from './ifc-surface.js?v=2.05-preview.7.13';
 import {normalizeIfcObjectLayer} from './ifc-object-layer-config.js?v=2.05-preview.7.11';
 import {readWearSurfaceCache,writeWearSurfaceCache,wearSurfaceCacheKey,readIfcObjectLayerCache,writeIfcObjectLayerCache,ifcObjectLayerCacheKey} from './ifc-surface-cache.js?v=2.05-preview.7.11';
 const MAX_WIDTH=1600;
@@ -82,7 +82,7 @@ function createPlanView({store}){
   }
   const toggle=root?.querySelector('[data-ifc-object-visible]'),readButton=root?.querySelector('[data-ifc-object-read]');
   if(toggle){toggle.disabled=!ifcObjectLayerConfig.enabled||!selectedFiles.length;toggle.checked=objectLayerVisible;}
-  if(readButton)readButton.disabled=!ifcObjectLayerConfig.enabled||(ifcObjectLayerConfig.onlyMatched&&!ifcObjectLayerConfig.colorRules.some(rule=>rule.property))||objectLayerLoading||!selectedFiles.length;
+  if(readButton)readButton.disabled=!ifcObjectLayerConfig.enabled||objectLayerLoading||!selectedFiles.length;
   renderLegend();
   if(configChanged&&ifcObjectLayerConfig.enabled&&selectedFiles.length)scheduleIfcObjectLayerAutoLoad();
   refresh();
@@ -528,7 +528,7 @@ function createPlanView({store}){
   const metadataTestButton=root.querySelector('[data-ifc-read]');if(metadataTestButton)metadataTestButton.disabled=!files.length;
   const surfaceButton=root.querySelector('[data-ifc-surface]');
   if(surfaceButton)surfaceButton.disabled=!files.length||surfaceLoading;
-  const objectReadButton=root.querySelector('[data-ifc-object-read]');if(objectReadButton)objectReadButton.disabled=!files.length||objectLayerLoading||!ifcObjectLayerConfig.enabled||(ifcObjectLayerConfig.onlyMatched&&!ifcObjectLayerConfig.colorRules.some(rule=>rule.property));
+  const objectReadButton=root.querySelector('[data-ifc-object-read]');if(objectReadButton)objectReadButton.disabled=!files.length||objectLayerLoading||!ifcObjectLayerConfig.enabled;
   if(!sameIfcSelection(files,objectLayerFileIds)){
    objectLayerVisible=ifcObjectLayerConfig.enabled&&files.length>0;
    const visibleToggle=root.querySelector('[data-ifc-object-visible]');if(visibleToggle){visibleToggle.disabled=!ifcObjectLayerConfig.enabled||!files.length;visibleToggle.checked=objectLayerVisible;}
@@ -569,7 +569,7 @@ function createPlanView({store}){
   }
  }
  function scheduleIfcObjectLayerAutoLoad(delay=350){
-  if(!root||!ifcObjectLayerConfig.enabled||(ifcObjectLayerConfig.onlyMatched&&!ifcObjectLayerConfig.colorRules.some(rule=>rule.property))||!window.DocLibLegacyBridge.listSelectedIfcFiles().length)return;
+  if(!root||!ifcObjectLayerConfig.enabled||!window.DocLibLegacyBridge.listSelectedIfcFiles().length)return;
   objectLayerAutoPending=true;clearTimeout(objectLayerAutoTimer);
   objectLayerAutoTimer=setTimeout(()=>{
    objectLayerAutoTimer=0;
@@ -581,10 +581,9 @@ function createPlanView({store}){
  async function runIfcObjectLayerPreview(button,forceRefresh=false){
   const files=window.DocLibLegacyBridge.listSelectedIfcFiles(),result=root?.querySelector('[data-ifc-object-status]');
   if(!ifcObjectLayerConfig.enabled){if(result)result.textContent='IFC-objektslaget er ikke aktivert i «Innstillinger (felles)».';return;}
-  if((ifcObjectLayerConfig.onlyMatched&&!ifcObjectLayerConfig.colorRules.some(rule=>rule.property))){if(result)result.textContent='«Bare treff» krever minst én IFC-egenskap med fargeregler i «Innstillinger (felles)».';return;}
   if(!files.length){if(result)result.textContent='Velg én eller flere IFC-modeller i Utforsker først.';return;}
   if(objectLayerLoading)return;
-  const token=++objectLayerLoadToken,keys=files.map(selectionKey),configKey=JSON.stringify(ifcObjectLayerConfig),projectId=String(window.DocLibLegacyBridge.getProject()?.id||''),models=forceRefresh?[]:objectLayerModels.filter(model=>keys.includes(model.selectionKey)),reports=[];
+  const token=++objectLayerLoadToken,keys=files.map(selectionKey),displayConfig={...ifcObjectLayerConfig,onlyMatched:false},configKey=JSON.stringify(displayConfig),projectId=String(window.DocLibLegacyBridge.getProject()?.id||''),models=forceRefresh?[]:objectLayerModels.filter(model=>keys.includes(model.selectionKey)),reports=[];
   let remaining=Math.max(0,MAX_IFC_OBJECT_TRIANGLES-models.reduce((sum,model)=>sum+model.triangles.length,0));const perModelLimit=Math.max(1,Math.ceil(MAX_IFC_OBJECT_TRIANGLES/files.length));objectLayerLoading=true;button.disabled=true;
   const selectionIsCurrent=()=>token===objectLayerLoadToken&&sameIfcSelection(window.DocLibLegacyBridge.listSelectedIfcFiles(),keys);
   const formatSeconds=ms=>`${(ms/1000).toFixed(2).replace('.',',')} s`;
@@ -603,7 +602,7 @@ function createPlanView({store}){
      if(!model){
       if(result)result.textContent=`Henter og leser IFC ${index+1} av ${files.length}: ${file.name} …`;
       const buffer=await window.DocLibLegacyBridge.downloadIfcForSurface(file.id);if(!selectionIsCurrent())return;
-      model=await readIfcObjectLayer(buffer,ifcObjectLayerConfig,message=>{if(result&&selectionIsCurrent())result.textContent=`${file.name} · ${message}`;},modelLimit,async partial=>{
+      model=await readIfcObjectLayer(buffer,displayConfig,message=>{if(result&&selectionIsCurrent())result.textContent=`${file.name} · ${message}`;},modelLimit,async partial=>{
        if(!selectionIsCurrent())throw new DOMException('IFC-utvalget ble endret.','AbortError');
        const count=Math.min(partial.triangles.length,modelLimit,remaining);if(!count)return;
        const display={...partial,triangles:partial.triangles.slice(0,count),colors:partial.colors.slice(0,count),triangleObjectIds:partial.triangleObjectIds.slice(0,count),geometrySource:partial,fileId:file.id,fileName:file.name,versionId:String(file.versionId||''),selectionKey:selectionId,complete:false};
@@ -642,7 +641,7 @@ function createPlanView({store}){
    const drawWait=waitForWearDraw();zoomToSelection();const drawMs=await drawWait;
    if(result)result.textContent=`Viser ${projectedObjectLayer.triangleCount.toLocaleString('nb-NO')} trekanter fra ${models.reduce((sum,model)=>sum+model.candidateCount,0)} objekt(er) i ${models.length} av ${files.length} IFC-modell(er). ${projection.cacheHits} projiseringscachetreff, ${projection.cacheMisses} nye projiseringer; tegning ${formatSeconds(drawMs)}. #ALL = standardfarge for umatchede objekter, mens eventuelle fargeregler overstyrer reservefargen.\n${reports.join('\n')}`;
   }catch(error){if(result&&token===objectLayerLoadToken)result.textContent=`IFC-objektslaget ble ikke vist: ${error?.message||String(error)}${reports.length?`\n${reports.join('\n')}`:''}`;}
-  finally{objectLayerLoading=false;if(button.isConnected)button.disabled=!window.DocLibLegacyBridge.listSelectedIfcFiles().length||!ifcObjectLayerConfig.enabled||(ifcObjectLayerConfig.onlyMatched&&!ifcObjectLayerConfig.colorRules.some(rule=>rule.property));if(objectLayerAutoPending)scheduleIfcObjectLayerAutoLoad(0);}
+  finally{objectLayerLoading=false;if(button.isConnected)button.disabled=!window.DocLibLegacyBridge.listSelectedIfcFiles().length||!ifcObjectLayerConfig.enabled;if(objectLayerAutoPending)scheduleIfcObjectLayerAutoLoad(0);}
  }
  async function runIfcReadTest(result,button){
   const files=window.DocLibLegacyBridge.listSelectedIfcFiles();

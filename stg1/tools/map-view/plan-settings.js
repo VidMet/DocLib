@@ -1,6 +1,6 @@
 import {WMS_CATALOG} from './wms-catalog.js?v=2.05-preview.4-planview.5';
 import {DEFAULT_IFC_OBJECT_LAYER,normalizeIfcObjectLayer} from './ifc-object-layer-config.js?v=2.05-preview.7.11';
-import {readIfcPropertyCatalog} from './ifc-surface.js?v=2.05-preview.7.11';
+import {readIfcPropertyCatalog} from './ifc-surface.js?v=2.05-preview.7.13';
 const MAX_LAYERS=20;
 const CATALOG_IDS=new Set(WMS_CATALOG.map(item=>item.id));
 const BASEMAPS=Object.freeze([
@@ -60,7 +60,7 @@ export function mountPlanSettings(host,config,doc=document){
  function renderIfcObjectSettings(){
   objectLayerHost.replaceChildren();
   const legend=doc.createElement('legend');legend.textContent='IFC-objektslag (test)';objectLayerHost.append(legend);
-  const note=doc.createElement('p');note.textContent='Velg opptil tre IFC-egenskaper og fargelegg bare verdiene du trenger. Standardregelen #ALL = default tegner øvrige objekter i reservefargen; «Bare eksplisitte treff» skjuler dem.';objectLayerHost.append(note);
+  const note=doc.createElement('p');note.textContent='Velg opptil tre IFC-egenskaper for å fargelegge treff. All geometri fra avhukede IFC-modeller vises; objekter uten treff bruker reservefargen (#ALL).';objectLayerHost.append(note);
   const enabledLabel=doc.createElement('label'),enabled=doc.createElement('input');enabled.type='checkbox';enabled.checked=ifcObjectLayer.enabled;enabledLabel.append(enabled,doc.createTextNode(' Tilby IFC-objektslaget i Planvisning'));objectLayerHost.append(enabledLabel);
   const scanRow=doc.createElement('div');scanRow.style.cssText='display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:10px 0';
   const scanButton=doc.createElement('button');scanButton.type='button';scanButton.textContent='Oppdater egenskaper fra valgte IFC-modeller';
@@ -70,8 +70,6 @@ export function mountPlanSettings(host,config,doc=document){
   const defaultRow=doc.createElement('label');defaultRow.style.cssText='display:flex;align-items:center;gap:8px';defaultRow.append(doc.createTextNode('Reservefarge for objekter uten eksplisitt fargeregel'));
   const defaultInput=doc.createElement('input');defaultInput.type='color';defaultInput.value=ifcObjectLayer.defaultColor;defaultInput.addEventListener('input',()=>{ifcObjectLayer.defaultColor=defaultInput.value;});defaultRow.append(defaultInput);
   const defaultAlpha=doc.createElement('input');defaultAlpha.type='range';defaultAlpha.min='0';defaultAlpha.max='90';defaultAlpha.value=String(ifcObjectLayer.defaultTransparency||0);defaultAlpha.setAttribute('aria-label','Gjennomsiktighet for reservefargen');defaultAlpha.addEventListener('input',()=>{ifcObjectLayer.defaultTransparency=Number(defaultAlpha.value);defaultAlpha.title=`${defaultAlpha.value}% gjennomsiktighet`;});defaultRow.append(doc.createTextNode('Gjennomsiktighet'),defaultAlpha);defaultGroup.append(defaultRow);objectLayerHost.append(defaultGroup);
-  const onlyMatchedLabel=doc.createElement('label');onlyMatchedLabel.style.cssText='display:flex;align-items:center;gap:7px;margin:10px 0';
-  const onlyMatched=doc.createElement('input');onlyMatched.type='checkbox';onlyMatched.checked=ifcObjectLayer.onlyMatched;onlyMatched.addEventListener('change',()=>{ifcObjectLayer.onlyMatched=onlyMatched.checked;});onlyMatchedLabel.append(onlyMatched,doc.createTextNode('Bare objekter med eksplisitt treff på en valgt verdi'));objectLayerHost.append(onlyMatchedLabel);
   const rulesHost=doc.createElement('div'),palette=['#e85223','#3b82f6','#16a085','#8b5cf6','#d97706','#db2777','#0891b2','#65a30d'];
   if(!ifcObjectLayer.colorRules.length)ifcObjectLayer.colorRules.push({property:'',values:[]});
   for(let index=0;index<ifcObjectLayer.colorRules.length;index++){
@@ -111,8 +109,8 @@ export function mountPlanSettings(host,config,doc=document){
   }
   objectLayerHost.append(rulesHost);
   if(ifcObjectLayer.colorRules.length<3){const addRule=doc.createElement('button');addRule.type='button';addRule.textContent='Legg til rad';addRule.addEventListener('click',()=>{if(ifcObjectLayer.colorRules.length<3){ifcObjectLayer.colorRules.push({property:'',values:[]});renderIfcObjectSettings();}});objectLayerHost.append(addRule);}
-  const help=doc.createElement('small');help.textContent='Velg egenskapsverdiene du vil vise; fjernede verdier kan legges til igjen fra nedtrekksmenyen. Fargereglene prøves ovenfra og ned. #ALL = default tegner øvrige objekter i reservefargen. Gjennomsiktighet kan justeres per verdi.';objectLayerHost.append(help);
-  const sync=()=>{scanButton.disabled=catalogLoading;defaultInput.disabled=false;onlyMatched.disabled=false;};
+  const help=doc.createElement('small');help.textContent='Velg egenskapsverdiene som skal ha egne farger; fjernede verdier kan legges til igjen fra nedtrekksmenyen. Fargereglene prøves ovenfra og ned. All øvrig geometri vises med reservefargen (#ALL). Gjennomsiktighet kan justeres per verdi.';objectLayerHost.append(help);
+  const sync=()=>{scanButton.disabled=catalogLoading;defaultInput.disabled=false;};
   enabled.addEventListener('change',()=>{ifcObjectLayer.enabled=enabled.checked;sync();});
   scanButton.addEventListener('click',async()=>{
    if(catalogLoading)return;
